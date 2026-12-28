@@ -1,0 +1,102 @@
+<html>
+   <head>
+     <title> LLM via Web </title>
+   </head>
+   <script>
+		let n1,n2,op,operations=["+","-","*","/"];
+		let rnd = (l,u) => Math.floor(Math.random()*(u-l)+l);
+
+
+		function generateProblem(){
+			n1 = rnd(1,10);
+			n2 = rnd(1,10);
+			op = operations[rnd(0,operations.length)];
+			problem.textContent = `What is ${n1} ${op} ${n2}?`			
+		}
+		window.onload = ()=>{
+			const problem = document.getElementById("problem");
+			const output = document.getElementById("output");
+			const response = document.getElementById("response");
+			const check = document.getElementById("check");
+			generateProblem();
+			check.onclick = async function (){
+				if (parseInt(response.value) == eval(n1 + op + n2)){
+					output.textContent = "Correct";
+				}
+				else{
+					output.textContent = "Checking with Gemma";
+
+					ai_prompt = `
+						You are a friendly and encouraging math tutor.
+
+						A student was asked:
+						${problem.textContent}
+
+						The student answered: ${response.value}
+						The correct answer is: ${eval(n1 + op + n2)}.
+
+						Your task:
+						1. Clearly and politely tell the student their answer is incorrect.
+						2. NEVER say or imply that the student's answer is correct.
+						3. Do not praise, validate, or agree with an incorrect answer.
+						4. Explain step by step how to solve the problem using simple language and food in the explanation..
+						5. Help the student understand where they may have made a mistake.
+
+						Important:
+						- Be supportive, but do not sacrifice correctness to be encouraging.
+						- Do not contradict yourself.
+						- Do not just repeat the correct answer. Explain how to get it.
+						- Make sure every mathematical statement is accurate.
+						- The student's answer is WRONG. You must consistently treat it as incorrect
+						throughout your entire response.
+						- Format your response using HTML such as,<p>, <b>, <i>, and <u>
+
+						`
+					let info = await fetch("http://localhost:11434/api/generate", {
+						method: "POST",
+						headers: {
+							"Content-Type": "application/json"
+						},
+						body: JSON.stringify({
+							model: "gemma3:1b",
+							prompt: ai_prompt,
+							options:{temperature:0.2},
+							stream: true
+						})
+					})
+					let buffer = "";
+					let html = "";
+					const decoder = new TextDecoder();
+
+					output.innerHTML = "";
+
+					for await (const chunk of info.body) {
+						buffer += decoder.decode(chunk, { stream: true });
+
+						const lines = buffer.split("\n");
+						buffer = lines.pop();
+
+						for (const line of lines) {
+							if (!line.trim()) continue;
+
+							const data = JSON.parse(line);
+
+							html += data.response;
+
+							output.innerHTML = html;
+						}
+					}
+			
+				}
+			}
+		}
+   </script>
+   <body>
+      <h1> LLM via Web </h1>
+      <span id="problem"> </span>
+      <input id="response" placeholder="Enter response"> 
+      <input id="check" type="button" value="Check"> 
+      	
+      <div id="output"> </div>
+   </body>
+</html>

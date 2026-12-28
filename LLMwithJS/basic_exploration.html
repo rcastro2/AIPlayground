@@ -1,0 +1,48 @@
+<html>
+   <head>
+     <title> LLM via Web </title>
+   </head>
+   <script>
+	/*window.onload = function(){
+		fetch("http://localhost:11434/api/generate", {
+		    method: "POST",
+		    headers: {
+			"Content-Type": "application/json"
+		    },
+		    body: JSON.stringify({
+			model: "gemma3:1b",
+			prompt: "What is 8 + 7?",
+			stream: false
+		    })
+		})
+		.then(response => response.json())
+		.then(data => console.log(data.response));
+
+	}*/
+        window.onload = async function(){
+		let prompt = "What is 8 + 7? ";
+		output.innerHTML = prompt 
+		let info = await fetch("http://localhost:11434/api/generate", {
+		    method: "POST",
+		    headers: {
+			"Content-Type": "application/json"
+		    },
+		    body: JSON.stringify({
+			model: "gemma3:1b",
+			prompt: prompt + " Just provide the answer ",
+			stream: false
+		    })
+		})
+		let data = await info.json();
+		console.log(data);
+		output.innerHTML += data.response;
+		
+
+	}
+
+   </script>
+   <body>
+      <h1> LLM via Web </h1>
+      <div id="output"> </div>
+   </body>
+</html>
