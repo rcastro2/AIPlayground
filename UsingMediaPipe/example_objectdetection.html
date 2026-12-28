@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Local MediaPipe Object Detector</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #1a1a1a;
+      color: #fff;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      position: relative;
+      width: 640px;
+      height: 480px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+    }
+    /* Mirror only the video; canvas coordinates are flipped in JS so text stays readable */
+    video {
+      transform: scaleX(-1);
+    }
+    button {
+      margin-top: 15px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      background: #007bff;
+      color: white;
+      border: none;
+      border-radius: 5px;
+    }
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Local MediaPipe Object Detector</h2>
+  <div class="container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="output_canvas"></canvas>
+  </div>
+  <button id="webcamButton" disabled>Loading Local Model...</button>
+
+  <script type="module">
+    import {
+      ObjectDetector,
+      FilesetResolver
+    } from "./mediapipe/vision_bundle.mjs";
+
+    const video = document.getElementById("webcam");
+    const canvasElement = document.getElementById("output_canvas");
+    const canvasCtx = canvasElement.getContext("2d");
+    const enableWebcamButton = document.getElementById("webcamButton");
+
+    let objectDetector;
+    let webcamRunning = false;
+    let lastVideoTime = -1;
+
+    async function createObjectDetector() {
+      const filesetResolver = await FilesetResolver.forVisionTasks(
+        "./mediapipe/wasm"
+      );
+
+      objectDetector = await ObjectDetector.createFromOptions(filesetResolver, {
+        baseOptions: {
+          modelAssetPath: "./efficientdet_lite0.tflite",
+          delegate: "GPU"
+        },
+        scoreThreshold: 0.5, // Only show detections with >= 50% confidence
+        maxResults: 5,       // Detect up to 5 objects per frame
+        runningMode: "VIDEO"
+      });
+
+      enableWebcamButton.disabled = false;
+      enableWebcamButton.innerText = "Enable Webcam";
+    }
+
+    createObjectDetector();
+
+    enableWebcamButton.addEventListener("click", () => {
+      if (!objectDetector) return;
+
+      webcamRunning = true;
+      enableWebcamButton.style.display = "none";
+
+      navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+        .then((stream) => {
+          video.srcObject = stream;
+          video.addEventListener("loadeddata", predictWebcam);
+        });
+    });
+
+    async function predictWebcam() {
+      canvasElement.width = video.videoWidth;
+      canvasElement.height = video.videoHeight;
+
+      const startTimeMs = performance.now();
+      if (lastVideoTime !== video.currentTime) {
+        lastVideoTime = video.currentTime;
+        const results = objectDetector.detectForVideo(video, startTimeMs);
+
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        for (const detection of results.detections) {
+          const bbox = detection.boundingBox;
+          const category = detection.categories[0];
+          const confidence = Math.round(category.score * 100);
+          const label = `${category.categoryName} (${confidence}%)`;
+
+          // Mirror X coordinate to match the mirrored video feed
+          const x = canvasElement.width - bbox.originX - bbox.width;
+          const y = bbox.originY;
+
+          // Draw bounding box
+          canvasCtx.strokeStyle = "#00FF00";
+          canvasCtx.lineWidth = 3;
+          canvasCtx.strokeRect(x, y, bbox.width, bbox.height);
+
+          // Draw label background
+          canvasCtx.font = "16px sans-serif";
+          const textWidth = canvasCtx.measureText(label).width;
+          const textY = y > 24 ? y - 24 : y;
+          canvasCtx.fillStyle = "#00FF00";
+          canvasCtx.fillRect(x, textY, textWidth + 10, 24);
+
+          // Draw label text
+          canvasCtx.fillStyle = "#000000";
+          canvasCtx.fillText(label, x + 5, textY + 17);
+        }
+      }
+
+      if (webcamRunning) {
+        window.requestAnimationFrame(predictWebcam);
+      }
+    }
+  </script>
+</body>
+</html>

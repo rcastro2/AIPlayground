@@ -1,0 +1,144 @@
+<!-- https://developers.google.com/edge/mediapipe/solutions/vision/hand_landmarker -->
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Local MediaPipe Hand Pose</title>
+  <style>
+    body {
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #1a1a1a;
+      color: #fff;
+      margin: 0;
+      padding: 20px;
+    }
+    .container {
+      position: relative;
+      width: 640px;
+      height: 480px;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      transform: scaleX(-1);
+    }
+    button {
+      margin-top: 15px;
+      padding: 10px 20px;
+      font-size: 16px;
+      cursor: pointer;
+      background: #007bff;
+      color: white;
+      border: none;
+      border-radius: 5px;
+    }
+    button:disabled {
+      background: #555;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body>
+
+  <h2>Local MediaPipe Hand Landmarker</h2>
+  <div class="container">
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="output_canvas"></canvas>
+  </div>
+  <button id="webcamButton" disabled>Loading Local Model...</button>
+
+  <script type="module">
+    import {
+      HandLandmarker,
+      FilesetResolver,
+      DrawingUtils
+    } from "./mediapipe/vision_bundle.mjs";
+
+    const video = document.getElementById("webcam");
+    const canvasElement = document.getElementById("output_canvas");
+    const canvasCtx = canvasElement.getContext("2d");
+    const enableWebcamButton = document.getElementById("webcamButton");
+
+    let handLandmarker;
+    let webcamRunning = false;
+    let lastVideoTime = -1;
+
+    async function createHandLandmarker() {
+      const filesetResolver = await FilesetResolver.forVisionTasks(
+        "./mediapipe/wasm"
+      );
+
+      handLandmarker = await HandLandmarker.createFromOptions(filesetResolver, {
+        baseOptions: {
+          modelAssetPath: "./hand_landmarker.task",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 2
+      });
+
+      enableWebcamButton.disabled = false;
+      enableWebcamButton.innerText = "Enable Webcam";
+    }
+
+    createHandLandmarker();
+
+    enableWebcamButton.addEventListener("click", () => {
+      if (!handLandmarker) return;
+
+      webcamRunning = true;
+      enableWebcamButton.style.display = "none";
+
+      navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+        .then((stream) => {
+          video.srcObject = stream;
+          video.addEventListener("loadeddata", predictWebcam);
+        });
+    });
+
+    const drawingUtils = new DrawingUtils(canvasCtx);
+
+    async function predictWebcam() {
+      canvasElement.width = video.videoWidth;
+      canvasElement.height = video.videoHeight;
+
+      const startTimeMs = performance.now();
+      if (lastVideoTime !== video.currentTime) {
+        lastVideoTime = video.currentTime;
+        const results = handLandmarker.detectForVideo(video, startTimeMs);
+
+        canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+        if (results.landmarks) {
+          for (const landmarks of results.landmarks) {
+            // Draw finger and palm bone connections
+            drawingUtils.drawConnectors(
+              landmarks,
+              HandLandmarker.HAND_CONNECTIONS,
+              { color: "#00FF00", lineWidth: 3 }
+            );
+            // Draw the 21 joint keypoints
+            drawingUtils.drawLandmarks(
+              landmarks,
+              { color: "#FF3030", lineWidth: 1, radius: 4 }
+            );
+          }
+        }
+      }
+
+      if (webcamRunning) {
+        window.requestAnimationFrame(predictWebcam);
+      }
+    }
+  </script>
+</body>
+</html>

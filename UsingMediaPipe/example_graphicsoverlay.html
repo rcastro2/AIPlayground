@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Real-time Body Tracking</title>
+  <style>
+    .container{ display:flex; }
+    .container div{ flex:1; }
+    .video_container { position: relative; width: 640px; height: 480px; }
+    video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+    video {
+        transform: scaleX(-1);
+        -webkit-transform: scaleX(-1); /* Safari support */
+    }
+    video {
+        /* display: none; */
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="video_container">
+      <video id="webcam" autoplay playsinline></video>
+      <canvas id="output_canvas"></canvas>
+    </div>
+    <div id="landmark_data">
+
+    </div>
+  </div>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
