@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ml5.js objectDetection Example - Webcam (No p5.js)</title>
+  <!-- Only ml5.js is loaded; p5.js has been removed -->
+  <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+</head>
+<body>
+  <main>
+    <canvas id="canvas" width="640" height="480"></canvas>
+  </main>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+
+    // Replaces p5's createCapture(VIDEO) + video.hide()
+    const video = document.createElement("video");
+    video.width = canvas.width;
+    video.height = canvas.height;
+    video.autoplay = true;
+    video.playsInline = true;
+
+    let detector;
+    let detections = [];
+
+    // Uses ml5.objectDetection if present, or falls back to ml5's bundled TF.js COCO-SSD
+    async function initObjectDetection() {
+      if (typeof ml5.objectDetection === "function") {
+        return ml5.objectDetection("cocossd");
+      }
+
+      const tf = ml5.tf;
+      await tf.ready();
+      const model = await tf.loadGraphModel(
+        "https://googleapis.com"
+      );
+
+      const CLASSES = {
+        1: "person", 2: "bicycle", 3: "car", 4: "motorcycle", 5: "airplane",
+        6: "bus", 7: "train", 8: "truck", 9: "boat", 10: "traffic light",
+        11: "fire hydrant", 13: "stop sign", 14: "parking meter", 15: "bench",
+        16: "bird", 17: "cat", 18: "dog", 19: "horse", 20: "sheep", 21: "cow",
+        22: "elephant", 23: "bear", 24: "zebra", 25: "giraffe", 27: "backpack",
+        28: "umbrella", 31: "handbag", 32: "tie", 33: "suitcase", 34: "frisbee",
+        35: "skis", 36: "snowboard", 37: "sports ball", 38: "kite",
+        39: "baseball bat", 40: "baseball glove", 41: "skateboard",
+        42: "surfboard", 43: "tennis racket", 44: "bottle", 46: "wine glass",
+        47: "cup", 48: "fork", 49: "knife", 50: "spoon", 51: "bowl",
+        52: "banana", 53: "apple", 54: "sandwich", 55: "orange", 56: "broccoli",
+        57: "carrot", 58: "hot dog", 59: "pizza", 60: "donut", 61: "cake",
+        62: "chair", 63: "couch", 64: "potted plant", 65: "bed",
+        67: "dining table", 70: "toilet", 72: "tv", 73: "laptop", 74: "mouse",
+        75: "remote", 76: "keyboard", 77: "cell phone", 78: "microwave",
+        79: "oven", 80: "toaster", 81: "sink", 82: "refrigerator", 84: "book",
+        85: "clock", 86: "vase", 87: "scissors", 88: "teddy bear",
+        89: "hair drier", 90: "toothbrush"
+      };
+
+      return {
+        detectStart(videoEl, callback) {
+          const loop = async () => {
+            const batched = tf.tidy(() => tf.expandDims(tf.browser.fromPixels(videoEl)));
+            const height = batched.shape[1];
+            const width = batched.shape[2];
+            const result = await model.executeAsync(batched);
+            const scores = result[0].dataSync();
+            const boxes = result[1].dataSync();
+            const count = result[0].shape[1];
+            const numClasses = result[0].shape[2];
+            batched.dispose();
+            tf.dispose(result);
+
+            const maxScores = [];
+            const classes = [];
+            for (let i = 0; i < count; i++) {
+              let max = Number.MIN_VALUE;
+              let idx = -1;
+              for (let j = 0; j < numClasses; j++) {
+                if (scores[i * numClasses + j] > max) {
+                  max = scores[i * numClasses + j];
+                  idx = j;
+                }
+              }
+              maxScores[i] = max;
+              classes[i] = idx;
+            }
+
+            const prevBackend = tf.getBackend();
+            if (prevBackend === "webgl") await tf.setBackend("cpu");
+            const nms = tf.tidy(() =>
+              tf.image.nonMaxSuppression(
+                tf.tensor2d(boxes, [count, 4]),
+                maxScores,
+                20,
+                0.5,
+                0.5
+              )
+            );
+            const indices = nms.dataSync();
+            nms.dispose();
+            if (prevBackend !== tf.getBackend()) await tf.setBackend(prevBackend);
+
+            const results = [];
+            for (let i = 0; i < indices.length; i++) {
+              const idx = indices[i];
+              const ymin = boxes[4 * idx] * height;
+              const xmin = boxes[4 * idx + 1] * width;
+              const ymax = boxes[4 * idx + 2] * height;
+              const xmax = boxes[4 * idx + 3] * width;
+              results.push({
+                label: CLASSES[classes[idx] + 1] || "unknown",
+                confidence: maxScores[idx],
+                x: xmin,
+                y: ymin,
+                width: xmax - xmin,
+                height: ymax - ymin,
+              });
+            }
+
+            callback(results);
+            requestAnimationFrame(loop);
+          };
+          loop();
+        },
+      };
+    }
+
+    // Replaces p5's setup()
+    async function setup() {
+      detector = await initObjectDetection();
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: canvas.width, height: canvas.height },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await new Promise((resolve) => (video.onloadedmetadata = resolve));
+      await video.play();
+
+      detector.detectStart(video, gotDetections);
+      draw();
+    }
+
+    // Callback function called each time the object detector finishes processing a frame
+    function gotDetections(results) {
+      detections = results;
+    }
+
+    // Replaces p5's draw() loop
+    function draw() {
+      // image(video, 0, 0)
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      for (let i = 0; i < detections.length; i += 1) {
+        let detection = detections[i];
+
+        // stroke(0, 255, 0); strokeWeight(4); noFill(); rect(...)
+        ctx.strokeStyle = "rgb(0, 255, 0)";
+        ctx.lineWidth = 4;
+        ctx.strokeRect(detection.x, detection.y, detection.width, detection.height);
+
+        // noStroke(); fill(255); textSize(24); text(...)
+        ctx.fillStyle = "rgb(255, 255, 255)";
+        ctx.font = "24px sans-serif";
+        ctx.fillText(detection.label, detection.x + 10, detection.y + 24);
+      }
+
+      requestAnimationFrame(draw);
+    }
+
+    setup().catch(console.error);
+  </script>
+</body>
+</html>

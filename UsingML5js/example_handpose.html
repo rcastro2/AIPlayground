@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ml5.js HandPose - Vanilla JS & Canvas</title>
+  <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+  <style>
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-family: system-ui, sans-serif;
+      background: #111;
+      color: #fff;
+    }
+    canvas {
+      border: 2px solid #444;
+      border-radius: 8px;
+      margin-top: 1rem;
+    }
+  </style>
+</head>
+<body>
+  <h2>ml5.js HandPose (Native JS + HTML5 Canvas)</h2>
+  <p id="status">Loading HandPose model and webcam...</p>
+  <canvas id="canvas" width="640" height="480"></canvas>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const statusText = document.getElementById("status");
+
+    // Offscreen video element for webcam stream
+    const video = document.createElement("video");
+    video.width = 640;
+    video.height = 480;
+    video.autoplay = true;
+    video.playsInline = true;
+
+    let handPose;
+    let hands = [];
+
+    // Standard 21-point hand skeleton connections
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],       // Thumb
+      [0, 5], [5, 6], [6, 7], [7, 8],       // Index finger
+      [0, 9], [9, 10], [10, 11], [11, 12],  // Middle finger
+      [0, 13], [13, 14], [14, 15], [15, 16],// Ring finger
+      [0, 17], [17, 18], [18, 19], [19, 20],// Pinky
+      [5, 9], [9, 13], [13, 17]             // Palm knuckles
+    ];
+
+    async function init() {
+      // 1. Capture webcam stream
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: 640, height: 480 },
+        audio: false,
+      });
+      video.srcObject = stream;
+      await new Promise((resolve) => (video.onloadedmetadata = resolve));
+
+      // 2. Load the HandPose model with flipped coordinates for mirror view
+      const options = {
+        maxHands: 2,
+        flipped: true,
+      };
+      handPose = await ml5.handPose(options);
+
+      // 3. Start continuous hand detection
+      handPose.detectStart(video, (results) => {
+        hands = results;
+      });
+
+      statusText.textContent = "Hand tracking active!";
+      renderLoop();
+    }
+
+    function renderLoop() {
+      // Draw mirrored webcam frame
+      ctx.save();
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+      ctx.restore();
+
+      for (const hand of hands) {
+        // Skip low-confidence hand detections
+        if (hand.confidence < 0.1) continue;
+
+        // Color-code by left or right hand
+        const isLeft = hand.handedness === "Left";
+        ctx.strokeStyle = isLeft ? "#00f0ff" : "#00ff88";
+        ctx.lineWidth = 3;
+
+        // A. Draw finger & palm skeleton lines
+        for (const [indexA, indexB] of HAND_CONNECTIONS) {
+          const pointA = hand.keypoints[indexA];
+          const pointB = hand.keypoints[indexB];
+
+          ctx.beginPath();
+          ctx.moveTo(pointA.x, pointA.y);
+          ctx.lineTo(pointB.x, pointB.y);
+          ctx.stroke();
+        }
+
+        // B. Draw all 21 keypoint dots
+        ctx.fillStyle = "#ff2a6d";
+        for (const keypoint of hand.keypoints) {
+          ctx.beginPath();
+          ctx.arc(keypoint.x, keypoint.y, 4, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    init().catch((err) => {
+      console.error(err);
+      statusText.textContent = `Error: ${err.message}`;
+    });
+  </script>
+</body>
+</html>
